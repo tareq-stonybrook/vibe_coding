@@ -1059,7 +1059,7 @@
       S.sender.appealsAddress = S.addressFromNotice = address;
       testIdentity = out.testIdentity || {};
       $("#identity-summary").hidden = !Object.keys(testIdentity).some(function(k){ return Boolean(testIdentity[k]); });
-      $("#identity-preview").textContent = [testIdentity.name && "Name: " + testIdentity.name, testIdentity.memberId && "Member ID: " + testIdentity.memberId, testIdentity.refNumber && "Reference: " + testIdentity.refNumber].filter(Boolean).join(" · ");
+      $("#identity-preview").textContent = [testIdentity.name && "Name: " + testIdentity.name, testIdentity.address && "Address: " + testIdentity.address, testIdentity.phone && "Phone: " + testIdentity.phone, testIdentity.memberId && "Member ID: " + testIdentity.memberId, testIdentity.refNumber && "Reference: " + testIdentity.refNumber].filter(Boolean).join(" · ");
       S.clinician = { text: "", unsure: false };
       S.checklist.forEach(function (c) { c.have = c.attach = false; });
       S.otherDoc = { on: false, text: "" };

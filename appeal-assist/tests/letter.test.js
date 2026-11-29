@@ -165,7 +165,7 @@ test("reader: free form notice", () => {
 
 test("reader: nothing found stays blank", () => {
   const out = Reader.parseNoticeText("hello there\nnothing useful");
-  assert.deepEqual(out, { planName: "", service: "", noticeDate: "", reason: "", instructions: "", appealsAddress: "", planGuessed: false, testIdentity: { name: "", memberId: "", refNumber: "" } });
+  assert.deepEqual(out, { planName: "", service: "", noticeDate: "", reason: "", instructions: "", appealsAddress: "", planGuessed: false, testIdentity: { name: "", memberId: "", refNumber: "", address: "", phone: "" } });
 });
 
 test("composer: personal details are placeholders only", () => {

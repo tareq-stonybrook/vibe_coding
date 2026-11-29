@@ -444,7 +444,110 @@
       var match = src.match(identityPatterns[key]);
       out.testIdentity[key] = match ? match[1].trim() : "";
     });
+    var contact = findMemberContact(src, out.testIdentity.name);
+    out.testIdentity.address = contact.address;
+    out.testIdentity.phone = contact.phone;
     return out;
+  }
+
+  // ---------- member contact details ----------
+  // The member's own mailing address and phone number, from labels such as
+  // "Member Address:" or "Phone:" next to the member's name, or from a
+  // mailing block (name, street, city, state and ZIP) near the top. The
+  // insurer's letterhead, customer service lines and appeal instructions
+  // are never used.
+  var CITY_ZIP = /^[A-Za-z][A-Za-z .'-]+,?\s+[A-Z]{2},?\s+\d{5}(?:-\d{4})?$/;
+  var PHONE = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?:\s*(?:x|ext\.?)\s*\d{1,5})?/i;
+  var TOLL_FREE = /^(?:\+?1[\s.-]?)?\(?8(?:00|33|44|55|66|77|88)\)?/;
+  var NEXT_LABEL = /\s+(?=(?:Notice Date|Date of Notice|Member (?:Name|ID|Phone|Address)|Reference|Date of Birth|DOB|Requesting Provider|Plan Product|Plan|Facility|Group|Provider|Requested Service|Service|Phone|Telephone|Email|Account)\b[^:\n]{0,20}:)/i;
+  var ADDRESS_LABEL = /^(?:(?:Member|Patient|Enrollee|Subscriber|Your|Home|Mailing|Residential|Street)\s+)*(?:Mailing\s+|Home\s+)?Address\s*:/i;
+  var PLAIN_ADDRESS_LABEL = /^Address\s*:/i;
+  var PHONE_LABEL = /^(?:(?:Member|Patient|Enrollee|Subscriber|Your|Home|Mobile|Cell|Contact|Primary|Daytime)\s+)*(?:Phone|Telephone|Tel)(?:\s+(?:Number|No\.?|#))?\s*:/i;
+  var PLAIN_PHONE_LABEL = /^(?:Phone|Telephone|Tel)(?:\s+(?:Number|No\.?|#))?\s*:/i;
+  var NOT_MEMBER = /health\s*first|healthfirst|insurance|plan\b|department|appeals?|grievance|customer|service|provider|hospital|health system|medical|center|clinic|surgery|associates|\bp\.?\s*o\.?\s*box\b|fax|tty|tdd/i;
+
+  // Columns in a notice are set apart by two or more spaces.
+  function columns(line) { return line.trim().split(/\s{2,}/); }
+  function valueAfter(cell, label) {
+    return cell.replace(label, "").split(NEXT_LABEL)[0].trim();
+  }
+  function looksLikePerson(line) {
+    var t = line.trim();
+    return /^[A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){1,3}$/.test(t) && !NOT_MEMBER.test(t);
+  }
+  function memberPhone(v) {
+    var m = v.match(PHONE);
+    return m ? m[0].trim() : "";
+  }
+
+  function findMemberContact(src, memberName) {
+    var raw = String(src || "").replace(/\r/g, "").split("\n");
+    var cells = raw.map(columns);
+    var result = { address: "", phone: "" };
+    // Lines that belong to the member block: the lines around the member's
+    // name. A bare "Address:" or "Phone:" label counts only there.
+    var anchor = -1;
+    for (var a = 0; a < raw.length && anchor === -1; a++) {
+      if (/Member Name\s*:|Patient Name\s*:|Enrollee Name\s*:|Subscriber Name\s*:/i.test(raw[a])) anchor = a;
+    }
+    function inBlock(i) { return anchor !== -1 && i >= anchor - 2 && i <= anchor + 8; }
+    // The appeal instructions come after the member block and list the
+    // plan's own phone numbers and addresses.
+    var stop = raw.length;
+    for (var s = 0; s < raw.length; s++) {
+      if (/HOW TO APPEAL|YOUR RIGHT TO APPEAL|APPEAL RIGHTS/i.test(raw[s]) && (anchor === -1 || s > anchor)) { stop = s; break; }
+    }
+
+    // 1. Labeled values.
+    for (var i = 0; i < stop; i++) {
+      for (var c = 0; c < cells[i].length; c++) {
+        var cell = cells[i][c];
+        var isAddr = ADDRESS_LABEL.test(cell) && (!PLAIN_ADDRESS_LABEL.test(cell) || inBlock(i));
+        if (!result.address && isAddr && !/appeal|grievance|plan|provider|facility/i.test(cell.split(":")[0])) {
+          var lab = cell.match(ADDRESS_LABEL)[0];
+          var parts = [valueAfter(cell, lab)].filter(Boolean);
+          // The rest of the address can sit on the next lines, in the same column.
+          for (var n = i + 1; n < Math.min(i + 4, stop) && !CITY_ZIP.test(parts[parts.length - 1] || ""); n++) {
+            var next = cells[n][Math.min(c, cells[n].length - 1)] || "";
+            if (!next || /:/.test(next) || next.length > 80) break;
+            parts.push(next.trim());
+          }
+          var addr = parts.join(", ").replace(/,\s*,/g, ",").replace(/\s+/g, " ").trim();
+          if (/\d/.test(addr) && addr.length >= 8 && addr.length <= 200) result.address = addr;
+        }
+        var isPhone = PHONE_LABEL.test(cell) && (!PLAIN_PHONE_LABEL.test(cell) || inBlock(i));
+        if (!result.phone && isPhone) {
+          var ph = memberPhone(valueAfter(cell, cell.match(PHONE_LABEL)[0]));
+          if (ph && !(PLAIN_PHONE_LABEL.test(cell) && TOLL_FREE.test(ph))) result.phone = ph;
+        }
+      }
+    }
+
+    // 2. A mailing block: the member's name, a street line and a city,
+    // state and ZIP line, before the letter starts.
+    if (!result.address || !result.phone) {
+      var trimmed = raw.map(function (l) { return columns(l)[0] || ""; });
+      var end = stop;
+      for (var d = 0; d < stop; d++) if (/^\s*(Dear|Re:|RE:)\b/.test(raw[d])) { end = d; break; }
+      for (var j = 0; j + 2 < end; j++) {
+        var who = trimmed[j];
+        var named = memberName && who.toLowerCase() === memberName.toLowerCase();
+        if (!named && !(looksLikePerson(who) && (!memberName || anchor === -1))) continue;
+        var block = [];
+        for (var k = j + 1; k < Math.min(j + 5, end); k++) {
+          var line = trimmed[k];
+          if (!line || /:/.test(line)) break;
+          block.push(line);
+          if (CITY_ZIP.test(line)) break;
+        }
+        if (block.length < 2 || !CITY_ZIP.test(block[block.length - 1]) || !/\d/.test(block[0]) || NOT_MEMBER.test(block.join(" "))) continue;
+        if (!result.address) result.address = block.join(", ");
+        var after = trimmed[j + 1 + block.length] || "";
+        if (!result.phone && /^\(?\d/.test(after) && memberPhone(after) && !TOLL_FREE.test(memberPhone(after))) result.phone = memberPhone(after);
+        break;
+      }
+    }
+    return result;
   }
 
   // ---------- files ----------

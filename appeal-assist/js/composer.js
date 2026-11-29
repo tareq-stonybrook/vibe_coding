@@ -179,8 +179,8 @@
     var field = function (label, value, what) { return label + ": " + (clean(value) || gap(what)); };
     var synthetic = input.syntheticIdentity || {};
     L.push("Name: " + (clean(synthetic.name) || gap(PRIVATE.name)));
-    L.push("Address: " + gap(PRIVATE.address));
-    L.push("Phone: " + gap(PRIVATE.phone));
+    L.push("Address: " + (clean(synthetic.address) || gap(PRIVATE.address)));
+    L.push("Phone: " + (clean(synthetic.phone) || gap(PRIVATE.phone)));
     L.push(field("Date", clean(me.date) ? Letter.formatDate(me.date) : "", "today's date"));
     L.push("");
     L.push(field("To", d.planName, "plan name"));

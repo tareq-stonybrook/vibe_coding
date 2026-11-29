@@ -63,3 +63,45 @@ test('spinal fusion table uses the explicit inpatient request, not administrativ
   assert.ok(C.compose({details:p,sender:{appealsAddress:p.appealsAddress},planned:true}).includes(p.service));
  }
 });
+
+// Member contact details: read when the notice has them, never taken from
+// the insurer's letterhead, customer service line or appeal instructions.
+const knee = fs.readFileSync(__dirname + '/fixtures/knee-notice.txt', 'utf8');
+const kneeWithContact = knee.replace(/(   Plan Product:[^\n]*\n)/,
+ "$1   Member Address: 45 Maple Avenue, Apt 3C                         Group: 1\n                   Brooklyn, NY 11215\n   Phone: (718) 555-0142\n");
+
+test('member address and phone are read from labels in the member block', () => {
+ const p = parse(kneeWithContact);
+ assert.equal(p.testIdentity.address, '45 Maple Avenue, Apt 3C, Brooklyn, NY 11215');
+ assert.equal(p.testIdentity.phone, '(718) 555-0142');
+ assert.equal(p.appealsAddress, 'Healthfirst Appeals & Grievances Department, P.O. Box 5166, New York, NY 10274-5166');
+ const letter = C.compose({details:p, sender:{appealsAddress:p.appealsAddress}, syntheticIdentity:p.testIdentity, planned:true});
+ assert.match(letter, /^Address: 45 Maple Avenue, Apt 3C, Brooklyn, NY 11215$/m);
+ assert.match(letter, /^Phone: \(718\) 555-0142$/m);
+ assert.doesNotMatch(letter, /\[ADD: your mailing address\]|\[ADD: your phone number\]/);
+ assert.equal(L.findUnsupported(letter,[...Object.values(p).filter(x=>typeof x==='string'),...Object.values(p.testIdentity)]).length,0);
+});
+
+test('member contact labels in other layouts', () => {
+ const cols = parse('Member Name: Jane Sample     Notice Date: October 1, 2026\nMember Address: 12 Elm Street     Member ID: X1\nAlbany, NY 12201\nMember Phone: 518-555-0199\n').testIdentity;
+ assert.equal(cols.address, '12 Elm Street, Albany, NY 12201'); assert.equal(cols.phone, '518-555-0199');
+ const flat = parse('Member Name: Jane Sample Notice Date: October 1, 2026\nHome Address: 12 Elm Street, Albany, NY 12201 Requesting Provider: Dr X\nTelephone Number: 518.555.0123 Plan Product: Y').testIdentity;
+ assert.equal(flat.address, '12 Elm Street, Albany, NY 12201'); assert.equal(flat.phone, '518.555.0123');
+});
+
+test('member mailing block above the greeting gives address and phone', () => {
+ const p = parse('Some Health Plan\n\nJane Sample\n1 Example Road\nAlbany, NY 12201\n(518) 555-0101\n\nDear Jane Sample,\nYou may appeal.');
+ assert.equal(p.testIdentity.address, '1 Example Road, Albany, NY 12201');
+ assert.equal(p.testIdentity.phone, '(518) 555-0101');
+ assert.equal(p.appealsAddress, '', 'member address is not the appeals address');
+});
+
+test('letterhead, customer service and appeal phone lines are not the member contact', () => {
+ for (const t of [knee, fs.readFileSync(__dirname + '/fixtures/spinal-notice.txt', 'utf8'),
+   'Healthfirst\n100 Church Street\nNew York, NY 10007\nCustomer Service: 1-888-250-2220\nNotice Date: October 27, 2026']) {
+  const id = parse(t).testIdentity;
+  assert.equal(id.address, ''); assert.equal(id.phone, '');
+ }
+ const plain = parse('Member Name: Jane Sample\nPhone: 1-888-250-2220').testIdentity;
+ assert.equal(plain.phone, '', 'toll free number under a bare Phone label is the plan line');
+});
